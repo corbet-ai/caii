@@ -38,3 +38,8 @@ CARGO_TARGET_DIR="$PWD/target" cargo fmt --all -- --check
 CARGO_TARGET_DIR="$PWD/target" cargo test --locked
 CARGO_TARGET_DIR="$PWD/target" cargo clippy --all-targets --locked -- -D warnings
 ```
+
+## Licence
+
+LGPL-3.0-only WITH LGPL-3.0-linking-exception. See `LICENSE` and
+`LICENSES/`.
