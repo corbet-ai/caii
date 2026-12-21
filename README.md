@@ -18,7 +18,7 @@ counts via `import_with_report`.
 
 ## Binary usage
 
-```
+```sh
 caii-import <models_dev.json> <litellm.json> <fetched_at>
 ```
 
@@ -26,14 +26,14 @@ JSONL rows on stdout, one summary line on stderr.
 
 Download both catalogues into a directory with:
 
-```
+```sh
 ./fetch.sh <dir>
 ```
 
 ## Build and checks
 
-```
-cargo fmt --all -- --check
-cargo test --locked
-cargo clippy --all-targets --locked -- -D warnings
+```sh
+CARGO_TARGET_DIR="$PWD/target" cargo fmt --all -- --check
+CARGO_TARGET_DIR="$PWD/target" cargo test --locked
+CARGO_TARGET_DIR="$PWD/target" cargo clippy --all-targets --locked -- -D warnings
 ```
