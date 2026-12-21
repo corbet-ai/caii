@@ -8,10 +8,10 @@ set -euo pipefail
 umask 022
 : "${CIDR_RELEASE_DIR:?run by cidr release build}"
 : "${CIDR_RELEASE_VERSION:?run by cidr release build}"
-: "${CIDR_RELEASE_PROGRAM:?run by cidr release build}"
 target=x86_64-unknown-linux-musl
 # cidr hands one program per build (`CIDR_RELEASE_PROGRAM` is that program's name in .ci/release.toml); only it is built.
-[ "$CIDR_RELEASE_PROGRAM" = "caii" ] || { echo "CIDR_RELEASE_PROGRAM=$CIDR_RELEASE_PROGRAM names no released program" >&2; exit 1; }
+# A standalone or declared-check run has no program handed over: then this, the only program, is built.
+if [ -n "${CIDR_RELEASE_PROGRAM:-}" ] && [ "$CIDR_RELEASE_PROGRAM" != "caii" ]; then echo "CIDR_RELEASE_PROGRAM=$CIDR_RELEASE_PROGRAM names no released program" >&2; exit 1; fi
 root=$(git rev-parse --show-toplevel)
 work=$(mktemp -d)
 trap 'rm -r "$work"' EXIT
