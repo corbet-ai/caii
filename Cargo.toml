@@ -15,5 +15,5 @@ name = "caii"
 path = "src/lib.rs"
 
 [[bin]]
-name = "caii-import"
+name = "caii"
 path = "src/main.rs"

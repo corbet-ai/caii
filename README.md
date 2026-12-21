@@ -19,10 +19,11 @@ counts via `import_with_report`.
 ## Binary usage
 
 ```sh
-caii-import <models_dev.json> <litellm.json> <fetched_at>
+caii <models_dev.json> <litellm.json> <fetched_at>
 ```
 
-JSONL rows on stdout, one summary line on stderr.
+JSONL rows on stdout, one summary line on stderr. Exit code `0` on success, `1`
+on any error (including wrong usage).
 
 Download both catalogues into a directory with:
 

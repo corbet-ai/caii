@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # The files of a caii release, made by the release run (`cidr release build`; the tests ran on the commit):
-#   caii-import   one static x86_64 Linux binary (musl, linked by the toolchain's own rust-lld), named
-#                 caii-import-v<version>-x86_64-unknown-linux-musl. It reads two local catalogue
-#                 JSON files and a fetched_at string, and needs no network at run time.
+#   caii   one static x86_64 Linux binary (musl, linked by the toolchain's own rust-lld), named
+#          caii-v<version>-x86_64-unknown-linux-musl. It reads two local catalogue
+#          JSON files and a fetched_at string, and needs no network at run time.
 # The version and the output directory come from the release run; promotion adds SHA256SUMS.
 set -euo pipefail
 umask 022
@@ -41,10 +41,10 @@ export CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_RUSTFLAGS="-C linker-flavor=ld.lld
 grep -q "^version = \"$CIDR_RELEASE_VERSION\"$" "$work/Cargo.toml" || { echo "Cargo.toml does not say version $CIDR_RELEASE_VERSION" >&2; exit 1; }
 cd "$work"
 cargo build --locked --release --target "$target"
-out="$CIDR_RELEASE_DIR/caii-import-v${CIDR_RELEASE_VERSION}-$target"
-install -m 0755 "$CARGO_TARGET_DIR/$target/release/caii-import" "$out"
+out="$CIDR_RELEASE_DIR/caii-v${CIDR_RELEASE_VERSION}-$target"
+install -m 0755 "$CARGO_TARGET_DIR/$target/release/caii" "$out"
 # A release binary must be static and carry no build path.
 file -b "$out" | grep -q 'static' || { echo "$out is not statically linked: $(file -b "$out")" >&2; exit 1; }
 if grep -a -q -E "$work|$cargo_home|$sysroot" "$out"; then echo "a build path is left in $out" >&2; exit 1; fi
-# caii-import has no --help flag (usage errors exit 1): start it on the fixture catalogues instead.
+# caii has no --help flag (usage errors exit 1): start it on the fixture catalogues instead.
 env -i "$out" tests/fixtures/models_dev.json tests/fixtures/litellm.json 2026-12-20T00:00:00Z >/dev/null || { echo "$out does not run on the fixtures" >&2; exit 1; }

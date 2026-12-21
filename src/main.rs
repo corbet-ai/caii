@@ -16,7 +16,7 @@ fn main() -> ExitCode {
 fn run() -> Result<(), String> {
     let args: Vec<String> = env::args().collect();
     if args.len() != 4 {
-        let bin = args.first().map(String::as_str).unwrap_or("caii-import");
+        let bin = args.first().map(String::as_str).unwrap_or("caii");
         return Err(format!(
             "usage: {bin} <models_dev.json> <litellm.json> <fetched_at>"
         ));

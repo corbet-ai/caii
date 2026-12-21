@@ -225,7 +225,7 @@ fn rejects_invalid_top_level_json_without_panicking() {
 
 #[test]
 fn binary_outputs_jsonl_and_one_line_stderr_summary() {
-    let bin = env!("CARGO_BIN_EXE_caii-import");
+    let bin = env!("CARGO_BIN_EXE_caii");
     let manifest_dir = env!("CARGO_MANIFEST_DIR");
     let md_path = format!("{manifest_dir}/tests/fixtures/models_dev.json");
     let lt_path = format!("{manifest_dir}/tests/fixtures/litellm.json");
@@ -233,7 +233,7 @@ fn binary_outputs_jsonl_and_one_line_stderr_summary() {
     let output = Command::new(bin)
         .args([&md_path, &lt_path, FETCHED_AT])
         .output()
-        .expect("failed to run caii-import binary");
+        .expect("failed to run caii binary");
 
     assert!(
         output.status.success(),

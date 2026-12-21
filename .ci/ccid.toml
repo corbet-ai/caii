@@ -27,7 +27,7 @@ checks = ["fmt", "clippy", "test"]
 workflow = "ci"
 command = ["ccid:run-declared-checks"]
 
-# The caii release: caii-import as one static Linux binary (x86_64, musl) and SHA256SUMS.
+# The caii release: caii as one static Linux binary (x86_64, musl) and SHA256SUMS.
 # Built only when a release is dispatched. The tag is caii-v<version>.
 [checks.caii-release-build]
 kind = "commands"
