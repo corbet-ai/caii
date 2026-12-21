@@ -1,0 +1,43 @@
+schema = 1
+project = "caii"
+
+[render]
+render_schema = 2
+
+# Formatting, Clippy with warnings denied, and the full test suite, on linux only.
+[checks.fmt]
+kind = "cargo"
+workspace = true
+actions = ["fmt"]
+
+[checks.clippy]
+kind = "cargo"
+workspace = true
+actions = ["clippy"]
+
+[checks.test]
+kind = "cargo"
+workspace = true
+actions = ["test"]
+
+[jobs.verify]
+scheduler = "forgejo"
+runs_on = "linux"
+checks = ["fmt", "clippy", "test"]
+workflow = "ci"
+command = ["ccid:run-declared-checks"]
+
+# The caii release: caii-import as one static Linux binary (x86_64, musl) and SHA256SUMS.
+# Built only when a release is dispatched. The tag is caii-v<version>.
+[checks.caii-release-build]
+kind = "commands"
+commands = [["bash", ".ci/caii-release-build.sh"]]
+cache = false
+
+# Manifest-wide: every tool reaches every check.
+[runtime]
+tools = []
+
+[toolchain]
+
+[publish]
