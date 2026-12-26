@@ -4,4 +4,8 @@ The license texts are in LICENSES/LGPL-3.0-only.txt and
 LICENSES/LGPL-3.0-linking-exception.txt. Per-file declarations are in
 REUSE.toml.
 
+The files tests/fixtures/models_dev.json and tests/fixtures/litellm.json are excerpts of the
+models.dev and LiteLLM (Berri AI) projects and are under the MIT license
+(LICENSES/MIT.txt).
+
 Copyright 2026 Julian Y. Richard Corbet

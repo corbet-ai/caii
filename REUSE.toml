@@ -5,3 +5,15 @@ path = "**"
 precedence = "aggregate"
 SPDX-FileCopyrightText = "2026 Julian Y. Richard Corbet"
 SPDX-License-Identifier = "LGPL-3.0-only WITH LGPL-3.0-linking-exception"
+
+[[annotations]]
+path = "tests/fixtures/models_dev.json"
+precedence = "override"
+SPDX-FileCopyrightText = "2025 models.dev"
+SPDX-License-Identifier = "MIT"
+
+[[annotations]]
+path = "tests/fixtures/litellm.json"
+precedence = "override"
+SPDX-FileCopyrightText = "2023 Berri AI"
+SPDX-License-Identifier = "MIT"
