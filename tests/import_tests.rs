@@ -194,6 +194,40 @@ fn ignores_unknown_fields_and_roundtrips_json() {
 }
 
 #[test]
+fn entries_of_one_catalogue_that_disagree_are_both_kept() {
+    let entry = |provider: &str, price: &str| {
+        format!(
+            r#"{{"litellm_provider":"{provider}","input_cost_per_token":{price},"max_input_tokens":8}}"#
+        )
+    };
+    let litellm = |second: &str| {
+        format!(
+            r#"{{"bedrock/m":{},"m":{}}}"#,
+            entry("bedrock", "0.000001"),
+            entry("bedrock_converse", second)
+        )
+    };
+
+    let report = import_with_report("{}", &litellm("0.000002"), FETCHED_AT).unwrap();
+    let row = find_row(&report.rows, "amazon-bedrock", "m");
+    let said: Vec<_> = row.conflicts["price_input"]
+        .iter()
+        .map(|(source, value)| (source.as_str(), value.as_str().unwrap()))
+        .collect();
+    assert_eq!(
+        said,
+        [("litellm", "1"), ("litellm:bedrock_converse/m", "2")]
+    );
+    assert_eq!(row.price_input.as_deref(), Some("1"));
+    assert_eq!(row.conflicts.len(), 1);
+    assert_eq!(report.stats.conflict_rows, 1);
+
+    let report = import_with_report("{}", &litellm("0.000001"), FETCHED_AT).unwrap();
+    assert!(report.rows[0].conflicts.is_empty());
+    assert_eq!(report.stats.conflict_rows, 0);
+}
+
+#[test]
 fn rejects_invalid_top_level_json_without_panicking() {
     assert!(matches!(
         import("not json", "{}", FETCHED_AT),

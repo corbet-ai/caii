@@ -8,6 +8,9 @@ use crate::normalize::normalize_family;
 use crate::parse::{ParsedEntry, SRC_LITELLM, SRC_MODELS_DEV};
 use crate::{CatalogueSource, ModelRow};
 
+/// Per field, what each source said.
+type Conflicts = BTreeMap<String, BTreeMap<String, Value>>;
+
 pub(crate) struct MergeOutput {
     pub(crate) rows: Vec<ModelRow>,
     pub(crate) merged_rows: usize,
@@ -32,18 +35,24 @@ pub(crate) fn merge_catalogues(
 
     for key in all_keys {
         let row = match (md_map.get(&key), lt_map.get(&key)) {
-            (Some(md), None) => single_row(md, fetched_at),
-            (None, Some(lt)) => single_row(lt, fetched_at),
+            (Some(md), None) => single_row(&md.0, fetched_at),
+            (None, Some(lt)) => single_row(&lt.0, fetched_at),
             (Some(md), Some(lt)) => {
                 merged_rows += 1;
-                let row = merge_pair(md, lt, fetched_at);
-                if !row.conflicts.is_empty() {
-                    conflict_rows += 1;
-                }
-                row
+                merge_pair(&md.0, &lt.0, fetched_at)
             }
             (None, None) => continue,
         };
+        let mut row = row;
+        for (_, within) in [md_map.get(&key), lt_map.get(&key)].into_iter().flatten() {
+            for (field, values) in within {
+                let known = row.conflicts.entry(field.clone()).or_default();
+                known.extend(values.clone());
+            }
+        }
+        if !row.conflicts.is_empty() {
+            conflict_rows += 1;
+        }
         rows.push(row);
     }
 
@@ -55,8 +64,11 @@ pub(crate) fn merge_catalogues(
 }
 
 /// Deduplicates entries within a single catalogue in deterministic order,
-/// preferring exact vendor matches and filling missing fields from duplicates.
-fn deduplicate_catalogue(mut entries: Vec<ParsedEntry>) -> BTreeMap<(String, String), ParsedEntry> {
+/// preferring exact vendor matches and filling missing fields from duplicates. Where a
+/// duplicate says something else, both values are kept as a conflict.
+fn deduplicate_catalogue(
+    mut entries: Vec<ParsedEntry>,
+) -> BTreeMap<(String, String), (ParsedEntry, Conflicts)> {
     entries.sort_by(|a, b| {
         let a_exact = a.raw_vendor.eq_ignore_ascii_case(&a.vendor);
         let b_exact = b.raw_vendor.eq_ignore_ascii_case(&b.vendor);
@@ -67,17 +79,59 @@ fn deduplicate_catalogue(mut entries: Vec<ParsedEntry>) -> BTreeMap<(String, Str
             .then_with(|| a.raw_model.cmp(&b.raw_model))
     });
 
-    let mut map: BTreeMap<(String, String), ParsedEntry> = BTreeMap::new();
+    let mut map: BTreeMap<(String, String), (ParsedEntry, Conflicts)> = BTreeMap::new();
     for entry in entries {
         let key = (entry.vendor.clone(), entry.model.clone());
         match map.get_mut(&key) {
-            Some(existing) => fill_missing(existing, &entry),
+            Some((kept, conflicts)) => {
+                record_dropped(kept, &entry, conflicts);
+                fill_missing(kept, &entry);
+            }
             None => {
-                map.insert(key, entry);
+                map.insert(key, (entry, Conflicts::new()));
             }
         }
     }
     map
+}
+
+/// Note every field in which `other` differs from the entry kept in its place: the kept
+/// value under the catalogue's name, the other under `catalogue:vendor/model`, as spelt there.
+fn record_dropped(kept: &ParsedEntry, other: &ParsedEntry, conflicts: &mut Conflicts) {
+    let ours = values(kept);
+    let name = format!(
+        "{}:{}/{}",
+        other.catalogue, other.raw_vendor, other.raw_model
+    );
+    for (field, theirs) in values(other) {
+        if let Some(our) = ours.get(field)
+            && *our != theirs
+        {
+            let entry = conflicts.entry(field.to_string()).or_default();
+            entry.insert(kept.catalogue.to_string(), our.clone());
+            entry.insert(name.clone(), theirs);
+        }
+    }
+}
+
+/// The values an entry supplies, by field name.
+fn values(entry: &ParsedEntry) -> BTreeMap<&'static str, Value> {
+    let list = |v: &[String]| (!v.is_empty()).then(|| Value::from(v.to_vec()));
+    let text = |v: &Option<String>| v.clone().map(Value::from);
+    [
+        ("context_window", entry.context_window.map(Value::from)),
+        ("max_output", entry.max_output.map(Value::from)),
+        ("modalities_in", list(&entry.modalities_in)),
+        ("modalities_out", list(&entry.modalities_out)),
+        ("price_input", text(&entry.price_input)),
+        ("price_output", text(&entry.price_output)),
+        ("price_cache_read", text(&entry.price_cache_read)),
+        ("price_cache_write", text(&entry.price_cache_write)),
+        ("tool_calls", entry.tool_calls.map(Value::from)),
+    ]
+    .into_iter()
+    .filter_map(|(field, value)| Some((field, value?)))
+    .collect()
 }
 
 fn fill_missing(target: &mut ParsedEntry, other: &ParsedEntry) {
@@ -255,12 +309,7 @@ fn merge_pair(md: &ParsedEntry, lt: &ParsedEntry, fetched_at: &str) -> ModelRow 
     }
 }
 
-fn record_conflict(
-    conflicts: &mut BTreeMap<String, BTreeMap<String, Value>>,
-    field: &str,
-    md_val: Value,
-    lt_val: Value,
-) {
+fn record_conflict(conflicts: &mut Conflicts, field: &str, md_val: Value, lt_val: Value) {
     let mut pair = BTreeMap::new();
     pair.insert(SRC_MODELS_DEV.to_string(), md_val);
     pair.insert(SRC_LITELLM.to_string(), lt_val);

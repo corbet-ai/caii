@@ -148,11 +148,17 @@ fn strip_trailing_bedrock_version(s: &str) -> Option<&str> {
     }
 }
 
+/// The last `n` bytes of a longer `s` and where they start, when they are all ASCII: no date
+/// holds anything else, and a name may.
+fn ascii_tail(s: &str, n: usize) -> Option<(usize, &str)> {
+    let split = s.len().checked_sub(n).filter(|split| *split > 0)?;
+    let tail = s.get(split..)?;
+    tail.is_ascii().then_some((split, tail))
+}
+
 fn strip_date_suffix(s: &str) -> Option<&str> {
     // 1. -YYYY-MM-DD (11 bytes)
-    if s.len() > 11 {
-        let split = s.len() - 11;
-        let tail = &s[split..];
+    if let Some((split, tail)) = ascii_tail(s, 11) {
         let b = tail.as_bytes();
         if (b[0] == b'-' || b[0] == b'@')
             && b[5] == b'-'
@@ -166,9 +172,7 @@ fn strip_date_suffix(s: &str) -> Option<&str> {
     }
 
     // 2. -YYYYMMDD or @YYYYMMDD (9 bytes)
-    if s.len() > 9 {
-        let split = s.len() - 9;
-        let tail = &s[split..];
+    if let Some((split, tail)) = ascii_tail(s, 9) {
         let b = tail.as_bytes();
         if (b[0] == b'-' || b[0] == b'@')
             && is_year(&tail[1..5])
@@ -180,9 +184,7 @@ fn strip_date_suffix(s: &str) -> Option<&str> {
     }
 
     // 3. -YYYY-MM or -MM-YYYY (8 bytes)
-    if s.len() > 8 {
-        let split = s.len() - 8;
-        let tail = &s[split..];
+    if let Some((split, tail)) = ascii_tail(s, 8) {
         let b = tail.as_bytes();
         if b[0] == b'-' && b[5] == b'-' && is_year(&tail[1..5]) && is_month(&tail[6..8]) {
             return Some(&s[..split]);
@@ -193,9 +195,7 @@ fn strip_date_suffix(s: &str) -> Option<&str> {
     }
 
     // 4. -YYMM or -MMDD (5 bytes, e.g. -2508, -2603, -0309, -0125)
-    if s.len() > 5 {
-        let split = s.len() - 5;
-        let tail = &s[split..];
+    if let Some((split, tail)) = ascii_tail(s, 5) {
         let b = tail.as_bytes();
         if b[0] == b'-' && tail[1..5].bytes().all(|c| c.is_ascii_digit()) {
             let first = &tail[1..3];
@@ -270,6 +270,23 @@ mod tests {
             strip_litellm_vendor_prefix("gpt-5.4", "openai", "openai"),
             "gpt-5.4"
         );
+    }
+
+    #[test]
+    fn a_name_that_is_not_ascii_is_kept_and_still_loses_its_date() {
+        for name in [
+            "aé1234",
+            "é-123456",
+            "é-1234567",
+            "a-202é010",
+            "aaaaé-12345678",
+            "モデル-モデル",
+            "é2025-01-01",
+        ] {
+            assert_eq!(normalize_family(name), name);
+        }
+        assert_eq!(normalize_family("qwené-20250101"), "qwené");
+        assert_eq!(normalize_family("é-2508"), "é");
     }
 
     #[test]
