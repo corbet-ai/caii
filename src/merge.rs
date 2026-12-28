@@ -220,7 +220,7 @@ fn single_row(entry: &ParsedEntry, fetched_at: &str) -> ModelRow {
         price_output: entry.price_output.clone(),
         price_cache_read: entry.price_cache_read.clone(),
         price_cache_write: entry.price_cache_write.clone(),
-        currency: entry.currency.clone(),
+        currency: "USD".to_string(),
         tool_calls: entry.tool_calls,
         sources,
         conflicts: BTreeMap::new(),
@@ -280,15 +280,6 @@ fn merge_pair(md: &ParsedEntry, lt: &ParsedEntry, fetched_at: &str) -> ModelRow 
     );
     let tool_calls = merge_opt_bool("tool_calls", md.tool_calls, lt.tool_calls, &mut conflicts);
 
-    if md.currency != lt.currency {
-        record_conflict(
-            &mut conflicts,
-            "currency",
-            Value::String(md.currency.clone()),
-            Value::String(lt.currency.clone()),
-        );
-    }
-
     ModelRow {
         vendor: md.vendor.clone(),
         model: md.model.clone(),
@@ -301,7 +292,7 @@ fn merge_pair(md: &ParsedEntry, lt: &ParsedEntry, fetched_at: &str) -> ModelRow 
         price_output,
         price_cache_read,
         price_cache_write,
-        currency: md.currency.clone(),
+        currency: "USD".to_string(),
         tool_calls,
         sources,
         conflicts,

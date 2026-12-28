@@ -24,7 +24,6 @@ pub(crate) struct ParsedEntry {
     pub(crate) price_output: Option<String>,
     pub(crate) price_cache_read: Option<String>,
     pub(crate) price_cache_write: Option<String>,
-    pub(crate) currency: String,
     pub(crate) tool_calls: Option<bool>,
 }
 
@@ -151,7 +150,6 @@ fn parse_models_dev_entry(
         price_output,
         price_cache_read,
         price_cache_write,
-        currency: "USD".to_string(),
         tool_calls,
     })
 }
@@ -247,7 +245,6 @@ fn parse_litellm_entry(entry_key: &str, obj: &Map<String, Value>) -> Option<Pars
         price_output,
         price_cache_read,
         price_cache_write,
-        currency: "USD".to_string(),
         tool_calls,
     })
 }
