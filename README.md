@@ -14,7 +14,8 @@ reports counts via `import_with_report`.
 
 `models` turns those rows round: one `Model` for each model on the market, with
 what it reads and writes, its price, and everyone who sells it, the cheapest
-first. What a model costs is what its maker asks; where the maker sells none or
+first. A name a cloud has dressed up, such as `us.anthropic.claude-opus-5-5-v1:0`,
+is recognised. What a model costs is what its maker asks; where the maker sells none or
 names no price, what the seller in the middle asks. Models that write are priced
 by the million tokens read and written, all others by the piece where a price
 by the piece is given: a picture, a second of film, a million characters read
