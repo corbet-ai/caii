@@ -47,7 +47,14 @@ pub struct Seller {
 #[serde(rename_all = "snake_case")]
 pub enum Price {
     /// Per million tokens.
-    Tokens { read: String, written: String },
+    Tokens {
+        read: String,
+        written: String,
+        /// For what the seller still holds from the question before, mostly a tenth of `read`.
+        /// None where it asks no other price for that, or does not say.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        read_again: Option<String>,
+    },
     /// For each picture, second, page …
     Each { amount: String, unit: String },
 }
@@ -86,8 +93,13 @@ impl Price {
             let special = if writes_text { None } else { made() };
             let read = part(&row.price_input);
             let written = special.unwrap_or_else(|| part(&row.price_output));
-            (number(&read) > 0.0 || number(&written) > 0.0)
-                .then_some(Self::Tokens { read, written })
+            let again = row.price_cache_read.clone();
+            (number(&read) > 0.0 || number(&written) > 0.0).then_some(Self::Tokens {
+                read,
+                written,
+                // The catalogues write 0 where they do not know.
+                read_again: again.filter(|price| number(price) > 0.0),
+            })
         };
         let piece = || {
             PIECES.iter().find_map(|(field, unit, power)| {
@@ -115,10 +127,25 @@ impl Price {
         }
     }
 
+    /// What so many tokens cost, in US dollars. None for a price by the piece.
+    pub fn of_tokens(&self, read: u64, read_again: u64, written: u64) -> Option<f64> {
+        let Self::Tokens {
+            read: first,
+            written: out,
+            read_again: again,
+        } = self
+        else {
+            return None;
+        };
+        let cost = |tokens: u64, price: &str| tokens as f64 * number(price) / 1e6;
+        let again = again.as_ref().unwrap_or(first);
+        Some(cost(read, first) + cost(read_again, again) + cost(written, out))
+    }
+
     /// Cheap before dear. An answer costs mostly by what is written.
     pub fn compare(&self, other: &Self) -> Ordering {
         let amounts = |p: &Self| match p {
-            Self::Tokens { read, written } => (number(written), number(read)),
+            Self::Tokens { read, written, .. } => (number(written), number(read)),
             Self::Each { amount, .. } => (number(amount), 0.0),
         };
         let ((a, a2), (b, b2)) = (amounts(self), amounts(other));
@@ -281,6 +308,7 @@ mod tests {
         Some(Price::Tokens {
             read: read.into(),
             written: written.into(),
+            read_again: None,
         })
     }
 
@@ -407,6 +435,23 @@ mod tests {
         assert_eq!(named(&models, "film").writes, ["video"]);
         assert!(!models.iter().any(|m| m.name == "old-voice"));
         assert!(models.iter().any(|m| m.name == "next-voice"));
+    }
+
+    #[test]
+    fn what_is_read_again_costs_less_where_the_seller_says_so() {
+        let price = |cache_read: &str| {
+            let models_dev = format!(
+                r#"{{"acme": {{"models": {{"big": {{"canonical_model_id": "acme/big",
+                    "cost": {{"input": 4, "output": 20{cache_read}}}}}}}}}}}"#
+            );
+            named(&market(&models_dev, "{}"), "acme/big").price.clone()
+        };
+        let cost = |price: Option<Price>| price.unwrap().of_tokens(1_000, 10_000, 100).unwrap();
+        // 0.004 read, 0.002 written, and ten thousand tokens at a tenth of the price or in full.
+        assert!((cost(price(r#", "cache_read": 0.4"#)) - 0.010).abs() < 1e-12);
+        assert!((cost(price("")) - 0.046).abs() < 1e-12);
+        assert_eq!(price(r#", "cache_read": 0"#), price(""), "0 says nothing");
+        assert_eq!(each("0.04", "picture").unwrap().of_tokens(1, 1, 1), None);
     }
 
     #[test]
