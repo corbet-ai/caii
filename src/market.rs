@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::ModelRow;
 use crate::decimal::scale_decimal_str;
+use crate::normalize::bare;
 
 /// One model, whoever sells it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -175,38 +176,6 @@ pub fn tail(name: &str) -> String {
     squeezed(last.split(':').next().unwrap_or(last))
 }
 
-/// [`tail`] without what a cloud writes around a name, so that `claude-opus-5-5` is also
-/// `us.anthropic.claude-opus-5-5-v1:0`, `claude-opus-5-5@default` and `claude-opus-5p5`.
-fn tail_in_a_cloud(name: &str) -> String {
-    let last = name.rsplit('/').next().unwrap_or(name);
-    let (mut bare, mark) = last.split_once(':').unwrap_or((last, ""));
-    let is_number = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
-    // Amazon's own version of an offer. A `v2` without the colon belongs to the name.
-    if let Some((name, version)) = bare.rsplit_once("-v")
-        && is_number(version)
-        && is_number(mark)
-    {
-        bare = name;
-    }
-    bare = bare.strip_suffix("@default").unwrap_or(bare);
-    // Region and maker, each a word of letters with a dot behind it.
-    while let Some((word, rest)) = bare.split_once('.')
-        && !word.is_empty()
-        && word.bytes().all(|b| b.is_ascii_alphabetic())
-    {
-        bare = rest;
-    }
-    // Fireworks writes a p for the point of a number.
-    let mut plain = String::with_capacity(bare.len());
-    let mut letters = bare.chars().peekable();
-    while let Some(c) = letters.next() {
-        let in_number = plain.ends_with(|c: char| c.is_ascii_digit())
-            && letters.peek().is_some_and(char::is_ascii_digit);
-        plain.push(if c == 'p' && in_number { '.' } else { c });
-    }
-    squeezed(&plain)
-}
-
 /// The offers in `rows` that still stand, by model, in the order of the models' names.
 ///
 /// models.dev names the model of nine offers in ten. Of the others, one whose name ends like
@@ -225,7 +194,7 @@ pub fn models(rows: &[ModelRow]) -> Vec<Model> {
         };
         // As it is written first: in `deepseek.v3.1` the maker is a part of the name.
         let same_end =
-            || the_one(tail(&row.model)).or_else(|| the_one(tail_in_a_cloud(&row.model)));
+            || the_one(tail(&row.model)).or_else(|| the_one(squeezed(&bare(&row.model))));
         match row.canonical.as_deref().or_else(same_end) {
             Some(name) => name.to_owned(),
             None => row.model.to_lowercase(),
@@ -574,31 +543,5 @@ mod tests {
             assert_eq!(tail(name), "claudeopus55");
         }
         assert_eq!((tail("a/é-1"), tail("")), ("é1".into(), String::new()));
-    }
-
-    #[test]
-    fn what_a_cloud_writes_around_a_name_is_no_part_of_it() {
-        for name in [
-            "bedrock/eu-west-1/eu.anthropic.claude-opus-5-5-v1:0",
-            "vertex_ai/claude-opus-5-5@default",
-            "accounts/fireworks/models/claude-opus-5p5",
-        ] {
-            assert_eq!(tail_in_a_cloud(name), "claudeopus55", "{name}");
-        }
-        for (name, end) in [
-            ("a/é-1", "é1"),
-            ("", ""),
-            (".", ""),
-            ("a.", ""),
-            // What only looks like an address or a mark stays: these are other models.
-            ("gpt-5.4", "gpt54"),
-            ("moonshotai.kimi-k2.5", "kimik25"),
-            ("voyage-v2", "voyagev2"),
-            ("voyage-v2:free", "voyagev2"),
-            ("film-720p", "film720p"),
-            ("7p-b", "7pb"),
-        ] {
-            assert_eq!(tail_in_a_cloud(name), end, "{name}");
-        }
     }
 }
