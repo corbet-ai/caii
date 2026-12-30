@@ -118,6 +118,10 @@ fn record_dropped(kept: &ParsedEntry, other: &ParsedEntry, conflicts: &mut Confl
 fn values(entry: &ParsedEntry) -> BTreeMap<&'static str, Value> {
     let list = |v: &[String]| (!v.is_empty()).then(|| Value::from(v.to_vec()));
     let text = |v: &Option<String>| v.clone().map(Value::from);
+    let units = entry.unit_prices.iter();
+    let units: serde_json::Map<_, _> = units
+        .map(|(unit, price)| (unit.clone(), Value::from(price.clone())))
+        .collect();
     [
         ("context_window", entry.context_window.map(Value::from)),
         ("max_output", entry.max_output.map(Value::from)),
@@ -127,7 +131,12 @@ fn values(entry: &ParsedEntry) -> BTreeMap<&'static str, Value> {
         ("price_output", text(&entry.price_output)),
         ("price_cache_read", text(&entry.price_cache_read)),
         ("price_cache_write", text(&entry.price_cache_write)),
+        (
+            "unit_prices",
+            (!units.is_empty()).then_some(Value::Object(units)),
+        ),
         ("tool_calls", entry.tool_calls.map(Value::from)),
+        ("canonical", text(&entry.canonical)),
     ]
     .into_iter()
     .filter_map(|(field, value)| Some((field, value?)))
@@ -159,48 +168,24 @@ fn fill_missing(target: &mut ParsedEntry, other: &ParsedEntry) {
     if target.price_cache_write.is_none() {
         target.price_cache_write = other.price_cache_write.clone();
     }
+    if target.unit_prices.is_empty() {
+        target.unit_prices = other.unit_prices.clone();
+    }
     if target.tool_calls.is_none() {
         target.tool_calls = other.tool_calls;
     }
-}
-
-fn supplied_fields(entry: &ParsedEntry) -> Vec<String> {
-    let mut fields = Vec::new();
-    if entry.context_window.is_some() {
-        fields.push("context_window".to_string());
+    if target.canonical.is_none() {
+        target.canonical = other.canonical.clone();
     }
-    if entry.max_output.is_some() {
-        fields.push("max_output".to_string());
-    }
-    if !entry.modalities_in.is_empty() {
-        fields.push("modalities_in".to_string());
-    }
-    if !entry.modalities_out.is_empty() {
-        fields.push("modalities_out".to_string());
-    }
-    if entry.price_input.is_some() {
-        fields.push("price_input".to_string());
-    }
-    if entry.price_output.is_some() {
-        fields.push("price_output".to_string());
-    }
-    if entry.price_cache_read.is_some() {
-        fields.push("price_cache_read".to_string());
-    }
-    if entry.price_cache_write.is_some() {
-        fields.push("price_cache_write".to_string());
-    }
-    if entry.tool_calls.is_some() {
-        fields.push("tool_calls".to_string());
-    }
-    fields
+    // It can be had for as long as one of its entries stands.
+    target.withdrawn &= other.withdrawn;
 }
 
 fn source_record(entry: &ParsedEntry) -> CatalogueSource {
     CatalogueSource {
         raw_vendor: entry.raw_vendor.clone(),
         raw_model: entry.raw_model.clone(),
-        fields: supplied_fields(entry),
+        fields: values(entry).into_keys().map(String::from).collect(),
     }
 }
 
@@ -220,8 +205,12 @@ fn single_row(entry: &ParsedEntry, fetched_at: &str) -> ModelRow {
         price_output: entry.price_output.clone(),
         price_cache_read: entry.price_cache_read.clone(),
         price_cache_write: entry.price_cache_write.clone(),
+        unit_prices: entry.unit_prices.clone(),
         currency: "USD".to_string(),
         tool_calls: entry.tool_calls,
+        canonical: entry.canonical.clone(),
+        withdrawn: entry.withdrawn,
+        page: entry.page.clone(),
         sources,
         conflicts: BTreeMap::new(),
         fetched_at: fetched_at.to_string(),
@@ -248,9 +237,15 @@ fn merge_pair(md: &ParsedEntry, lt: &ParsedEntry, fetched_at: &str) -> ModelRow 
         &lt.modalities_in,
         &mut conflicts,
     );
+    // models.dev has no word for vectors and says that an embedding model writes text.
+    let makes_vectors = lt.modalities_out == ["embedding"];
     let modalities_out = merge_vec(
         "modalities_out",
-        &md.modalities_out,
+        if makes_vectors {
+            &lt.modalities_out
+        } else {
+            &md.modalities_out
+        },
         &lt.modalities_out,
         &mut conflicts,
     );
@@ -281,9 +276,6 @@ fn merge_pair(md: &ParsedEntry, lt: &ParsedEntry, fetched_at: &str) -> ModelRow 
     let tool_calls = merge_opt_bool("tool_calls", md.tool_calls, lt.tool_calls, &mut conflicts);
 
     ModelRow {
-        vendor: md.vendor.clone(),
-        model: md.model.clone(),
-        family: normalize_family(&md.model),
         context_window,
         max_output,
         modalities_in,
@@ -292,11 +284,14 @@ fn merge_pair(md: &ParsedEntry, lt: &ParsedEntry, fetched_at: &str) -> ModelRow 
         price_output,
         price_cache_read,
         price_cache_write,
-        currency: "USD".to_string(),
+        // Only LiteLLM has these.
+        unit_prices: lt.unit_prices.clone(),
         tool_calls,
         sources,
         conflicts,
-        fetched_at: fetched_at.to_string(),
+        // The rest is what models.dev says. That goes for a withdrawal too: LiteLLM keeps the day
+        // once announced, also where the seller has moved it.
+        ..single_row(md, fetched_at)
     }
 }
 

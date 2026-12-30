@@ -1,6 +1,7 @@
 //! Model and price catalogue importer (`models.dev` + `litellm`).
 
 mod decimal;
+mod market;
 mod merge;
 mod normalize;
 mod parse;
@@ -11,6 +12,7 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+pub use crate::market::{Model, Price, Seller, models, squeezed, tail};
 pub use crate::normalize::normalize_family;
 
 /// Provenance recorded per source catalogue on a [`ModelRow`].
@@ -35,8 +37,21 @@ pub struct ModelRow {
     pub price_output: Option<String>,
     pub price_cache_read: Option<String>,
     pub price_cache_write: Option<String>,
+    /// Prices for something other than tokens of text, in US dollars, under LiteLLM's names for
+    /// them, such as `output_cost_per_image`.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub unit_prices: BTreeMap<String, String>,
     pub currency: String,
     pub tool_calls: Option<bool>,
+    /// The name models.dev gives this model at every seller, `maker/model`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub canonical: Option<String>,
+    /// The seller no longer offers it to new customers, or not at all.
+    #[serde(default)]
+    pub withdrawn: bool,
+    /// Where the seller describes its models.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub page: Option<String>,
     pub sources: BTreeMap<String, CatalogueSource>,
     pub conflicts: BTreeMap<String, BTreeMap<String, Value>>,
     pub fetched_at: String,
@@ -119,7 +134,7 @@ pub fn import_with_report(
     fetched_at: &str,
 ) -> Result<ImportReport, Error> {
     let md = parse::parse_models_dev(models_dev)?;
-    let lt = parse::parse_litellm(litellm)?;
+    let lt = parse::parse_litellm(litellm, fetched_at)?;
 
     let models_dev_parsed = md.entries.len();
     let models_dev_skipped = md.skipped_malformed;

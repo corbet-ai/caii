@@ -1,5 +1,7 @@
 //! Parsers for `models.dev` and `litellm` JSON catalogues.
 
+use std::collections::BTreeMap;
+
 use serde_json::{Map, Value};
 
 use crate::Error;
@@ -24,7 +26,11 @@ pub(crate) struct ParsedEntry {
     pub(crate) price_output: Option<String>,
     pub(crate) price_cache_read: Option<String>,
     pub(crate) price_cache_write: Option<String>,
+    pub(crate) unit_prices: BTreeMap<String, String>,
     pub(crate) tool_calls: Option<bool>,
+    pub(crate) canonical: Option<String>,
+    pub(crate) withdrawn: bool,
+    pub(crate) page: Option<String>,
 }
 
 pub(crate) struct ModelsDevParsed {
@@ -71,10 +77,14 @@ pub(crate) fn parse_models_dev(input: &str) -> Result<ModelsDevParsed, Error> {
         };
 
         let canonical_vendor = normalize_vendor(trimmed_vendor);
+        let page = vendor_obj.get("doc").and_then(Value::as_str);
 
         for (model_key, model_val) in models_obj {
             match parse_models_dev_entry(trimmed_vendor, &canonical_vendor, model_key, model_val) {
-                Some(entry) => entries.push(entry),
+                Some(mut entry) => {
+                    entry.page = page.map(String::from);
+                    entries.push(entry);
+                }
                 None => skipped_malformed += 1,
             }
         }
@@ -135,6 +145,11 @@ fn parse_models_dev_entry(
     };
 
     let tool_calls = parse_opt_bool(obj.get("tool_call"))?;
+    let canonical = match obj.get("canonical_model_id") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(s)) => Some(s.trim().to_string()).filter(|s| !s.is_empty()),
+        Some(_) => return None,
+    };
 
     Some(ParsedEntry {
         catalogue: SRC_MODELS_DEV,
@@ -150,11 +165,16 @@ fn parse_models_dev_entry(
         price_output,
         price_cache_read,
         price_cache_write,
+        unit_prices: BTreeMap::new(),
         tool_calls,
+        canonical,
+        withdrawn: obj.get("status").and_then(Value::as_str) == Some("deprecated"),
+        page: None,
     })
 }
 
-pub(crate) fn parse_litellm(input: &str) -> Result<LitellmParsed, Error> {
+/// `fetched_at` tells which announced withdrawals have come true.
+pub(crate) fn parse_litellm(input: &str, fetched_at: &str) -> Result<LitellmParsed, Error> {
     let root: Value = serde_json::from_str(input).map_err(|source| Error::Parse {
         catalogue: SRC_LITELLM,
         source,
@@ -186,7 +206,11 @@ pub(crate) fn parse_litellm(input: &str) -> Result<LitellmParsed, Error> {
         }
 
         match parse_litellm_entry(entry_key, obj) {
-            Some(entry) => entries.push(entry),
+            Some(mut entry) => {
+                let last_day = obj.get("deprecation_date").and_then(Value::as_str);
+                entry.withdrawn = last_day.is_some_and(|day| is_past(day, fetched_at));
+                entries.push(entry);
+            }
             None => skipped_malformed += 1,
         }
     }
@@ -245,8 +269,39 @@ fn parse_litellm_entry(entry_key: &str, obj: &Map<String, Value>) -> Option<Pars
         price_output,
         price_cache_read,
         price_cache_write,
+        unit_prices: unit_prices(obj),
         tool_calls,
+        canonical: None,
+        withdrawn: false,
+        page: None,
     })
+}
+
+/// Whether the day `YYYY-MM-DD` has come at `now`, which begins with one. Anything else that
+/// stands in the place of a day says nothing.
+fn is_past(day: &str, now: &str) -> bool {
+    let is_day = |s: &str| {
+        s.len() == 10
+            && s.bytes().enumerate().all(|(i, b)| match i {
+                4 | 7 => b == b'-',
+                _ => b.is_ascii_digit(),
+            })
+    };
+    now.get(..10)
+        .is_some_and(|today| is_day(today) && is_day(day) && day <= today)
+}
+
+/// What costs something other than by the token of text, such as `output_cost_per_image`. A field
+/// that holds no plain number (a table by size, a note) is left out, and the entry stays: its
+/// other prices are still right.
+fn unit_prices(obj: &Map<String, Value>) -> BTreeMap<String, String> {
+    obj.iter()
+        .filter(|(field, _)| field.contains("_cost_per_") && !field.contains("_per_token"))
+        .filter_map(|(field, value)| match value {
+            Value::Number(n) => Some((field.clone(), scale_json_number(n, 0)?)),
+            _ => None,
+        })
+        .collect()
 }
 
 fn infer_litellm_modalities(

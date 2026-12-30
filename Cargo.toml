@@ -1,6 +1,6 @@
 [package]
 name = "caii"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 description = "Model and price catalogue importer for cai"
 license = "LGPL-3.0-only WITH LGPL-3.0-linking-exception"
